@@ -1,0 +1,469 @@
+local success, err = pcall(function()
+    print("[CZ] Initialising...")
+
+    local cloneref = cloneref or function(object) return object end
+    local Players           = cloneref(game:GetService("Players"))
+    local ReplicatedStorage = cloneref(game:GetService("ReplicatedStorage"))
+    local RunService        = cloneref(game:GetService("RunService"))
+    local UserInputService  = cloneref(game:GetService("UserInputService"))
+    local HttpService       = cloneref(game:GetService("HttpService"))
+    local Lighting          = cloneref(game:GetService("Lighting"))
+    local Workspace         = cloneref(game:GetService("Workspace"))
+    local TweenService      = cloneref(game:GetService("TweenService"))
+    local player = Players.LocalPlayer
+    if not player then warn("[CZ] No LocalPlayer"); return end
+    local playerGui = player:WaitForChild("PlayerGui")
+
+    local _earlyNotifyRemote = nil
+    local _earlyNotifyConn = nil
+    local _earlyNotifyQueue = {}
+    pcall(function()
+        local getinfo = debug and (debug.getinfo or debug.info)
+        if not (getgc and getinfo and getconnections) then return end
+        local function tryAttach(net)
+            if _earlyNotifyRemote then return true end
+            for _, d in ipairs(net:GetDescendants()) do
+                if d:IsA("RemoteEvent") then
+                    local ok, cs = pcall(getconnections, d.OnClientEvent)
+                    if ok then
+                        for _, c in ipairs(cs) do
+                            local f, fn = pcall(function() return c.Function end)
+                            if f and type(fn) == "function" then
+                                local i, info = pcall(getinfo, fn)
+                                local src = i and tostring(info.short_src or info.source or "") or ""
+                                if src:find("NotificationController", 1, true) then
+                                    _earlyNotifyRemote = d
+                                    _earlyNotifyConn = d.OnClientEvent:Connect(function(...)
+                                        _earlyNotifyQueue[#_earlyNotifyQueue + 1] = {...}
+                                    end)
+                                    return true
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+            return false
+        end
+        local net = ReplicatedStorage:FindFirstChild("Packages")
+            and ReplicatedStorage.Packages:FindFirstChild("Net")
+        if net and tryAttach(net) then return end
+        task.spawn(function()
+            local ok, packages = pcall(function() return ReplicatedStorage:WaitForChild("Packages", 60) end)
+            if not ok or not packages then return end
+            local ok2, net2 = pcall(function() return packages:WaitForChild("Net", 60) end)
+            if not ok2 or not net2 then return end
+            tryAttach(net2)
+        end)
+    end)
+
+    if getgenv and getgenv().StopAura then pcall(getgenv().StopAura) end
+
+    local CONFIG_FILE = "weekly_code_sniper_auto_redeem_test_config.json"
+    local DEFAULT_BG_ID = "117278680774265"
+    local savedConfig = {
+        codeSniper = true, autoSubmit = true, submitAfter = 1,
+        spamRedeem = true, spamCount = 20, antiLag = false,
+        antiRagdoll = false, anchor = false,
+        autoTurnOnRedeem = false, autoTurnOnListen = false,
+        autoTurnOnSubmit = false, autoTurnOffSubmit = false,
+        autoTurnOffRedeem = false,
+        manualMode = false, listenKeybind = "C",
+        guiScale = 86, ezCodeNotify = true,
+        bgImage = DEFAULT_BG_ID,
+    }
+    pcall(function()
+        if type(isfile) == "function" and type(readfile) == "function" and isfile(CONFIG_FILE) then
+            local decoded = HttpService:JSONDecode(readfile(CONFIG_FILE))
+            if type(decoded) == "table" then
+                if type(decoded.codeSniper) == "boolean" then savedConfig.codeSniper = decoded.codeSniper end
+                if type(decoded.autoSubmit) == "boolean" then savedConfig.autoSubmit = decoded.autoSubmit end
+                if type(decoded.submitAfter) == "number" then savedConfig.submitAfter = math.max(1, math.min(4, math.floor(decoded.submitAfter))) end
+                if type(decoded.spamRedeem) == "boolean" then savedConfig.spamRedeem = decoded.spamRedeem end
+                if type(decoded.spamCount) == "number" then savedConfig.spamCount = math.max(1, math.min(100, math.floor(decoded.spamCount))) end
+                if type(decoded.antiLag) == "boolean" then savedConfig.antiLag = decoded.antiLag end
+                if type(decoded.antiRagdoll) == "boolean" then savedConfig.antiRagdoll = decoded.antiRagdoll end
+                if type(decoded.anchor) == "boolean" then savedConfig.anchor = decoded.anchor end
+                if type(decoded.autoTurnOnRedeem) == "boolean" then savedConfig.autoTurnOnRedeem = decoded.autoTurnOnRedeem end
+                if type(decoded.autoTurnOnListen) == "boolean" then savedConfig.autoTurnOnListen = decoded.autoTurnOnListen end
+                if type(decoded.autoTurnOnSubmit) == "boolean" then savedConfig.autoTurnOnSubmit = decoded.autoTurnOnSubmit end
+                if type(decoded.autoTurnOffSubmit) == "boolean" then savedConfig.autoTurnOffSubmit = decoded.autoTurnOffSubmit end
+                if type(decoded.autoTurnOffRedeem) == "boolean" then savedConfig.autoTurnOffRedeem = decoded.autoTurnOffRedeem end
+                if type(decoded.manualMode) == "boolean" then savedConfig.manualMode = decoded.manualMode end
+                if type(decoded.listenKeybind) == "string" and #decoded.listenKeybind >= 1 then savedConfig.listenKeybind = decoded.listenKeybind end
+                if type(decoded.guiScale) == "number" then savedConfig.guiScale = math.max(10, math.min(100, math.floor(decoded.guiScale))) end
+                if type(decoded.ezCodeNotify) == "boolean" then savedConfig.ezCodeNotify = decoded.ezCodeNotify end
+                if (type(decoded.bgImage) == "string" or type(decoded.bgImage) == "number") and tostring(decoded.bgImage):match("%d+") then savedConfig.bgImage = tostring(decoded.bgImage):match("%d+") end
+            end
+        end
+    end)
+
+    local function saveConfig()
+        if type(writefile) ~= "function" then return end
+        pcall(function()
+            writefile(CONFIG_FILE, HttpService:JSONEncode({
+                codeSniper = savedConfig.codeSniper, autoSubmit = savedConfig.autoSubmit,
+                submitAfter = savedConfig.submitAfter, spamRedeem = savedConfig.spamRedeem,
+                spamCount = savedConfig.spamCount, antiLag = savedConfig.antiLag,
+                antiRagdoll = savedConfig.antiRagdoll, anchor = savedConfig.anchor,
+                autoTurnOnRedeem = savedConfig.autoTurnOnRedeem, autoTurnOnListen = savedConfig.autoTurnOnListen,
+                autoTurnOnSubmit = savedConfig.autoTurnOnSubmit, autoTurnOffSubmit = savedConfig.autoTurnOffSubmit,
+                autoTurnOffRedeem = savedConfig.autoTurnOffRedeem,
+                manualMode = savedConfig.manualMode, listenKeybind = savedConfig.listenKeybind,
+                guiScale = savedConfig.guiScale, ezCodeNotify = savedConfig.ezCodeNotify,
+                bgImage = savedConfig.bgImage,
+            }))
+        end)
+    end
+
+    local _enabled = savedConfig.codeSniper
+    local _seen = {}
+    local _lastBox = nil
+    local _autoAccept = savedConfig.autoSubmit
+    local _submitAfter = math.clamp(tonumber(savedConfig.submitAfter) or 1, 1, 4)
+    local _capturedParts = {}
+    local _lastWatchedBox = nil
+    local _boxTextConn = nil
+    local _boxAncestryConn = nil
+    local _boxVisibilityConns = {}
+    local _spamRedeem = savedConfig.spamRedeem
+    local _spamCount = savedConfig.spamCount or 20
+    local _lastNonBlankBoxText = ""
+    local WEEKLY_CASE_MODE = "LOWER"
+
+    local _guiScale = tonumber(savedConfig.guiScale) or 86
+    _guiScale = math.clamp(math.floor(_guiScale / 10 + 0.5) * 10, 10, 100)
+    local _guiScales = {}
+
+    local AUTO_SUBMIT_DELAY     = 0.000005
+    local AUTO_TURN_ON_DELAY    = 0.0005
+    local SPAM_CLICK_DELAY      = 0.0005
+    local TOGGLE_COOLDOWN       = 0.2
+    local _toggleCooldowns      = {}
+
+    local function canToggle(name)
+        local now = tick()
+        local last = _toggleCooldowns[name]
+        if last and (now - last) < TOGGLE_COOLDOWN then return false end
+        _toggleCooldowns[name] = now
+        return true
+    end
+
+    local function applyGuiScale(pct)
+        pct = tonumber(pct) or 86
+        pct = math.clamp(math.floor(pct / 10 + 0.5) * 10, 10, 100)
+        _guiScale = pct
+        savedConfig.guiScale = pct
+        saveConfig()
+        local s = pct / 100
+        for _, us in ipairs(_guiScales) do
+            if us and us.Parent then us.Scale = s end
+        end
+    end
+
+    local _programmaticChange = false
+    local AAX = { busy = false, pending = nil, progText = nil }
+    local _manualSubmitDebounce = nil
+
+    local _listenKeybind = savedConfig.listenKeybind or "C"
+    local _listenInputConnection = nil
+    local _capturingListenKey = false
+
+    local _antiLagEnabled = savedConfig.antiLag
+    local _antiLagDescendantConn = nil
+    local _antiRagdollEnabled = savedConfig.antiRagdoll
+    local _ragdollConnection = nil
+    local _ragdollCooldown = 0
+
+    local _anchorEnabled = savedConfig.anchor
+    local _anchorConn = nil
+
+    local _autoTurnOnRedeem = savedConfig.autoTurnOnRedeem
+    local _autoTurnOnListen = savedConfig.autoTurnOnListen
+    local _autoTurnOnSubmit = savedConfig.autoTurnOnSubmit
+    local _autoTurnOffSubmit = savedConfig.autoTurnOffSubmit
+    local _autoTurnOffRedeem = savedConfig.autoTurnOffRedeem
+    local _manualModeEnabled = savedConfig.manualMode
+
+    local _manualBuffer = ""
+    local _manualResetTimer = nil
+    local MANUAL_TIMEOUT = 15
+
+    local autoSubmitBtn, autoSubmitStroke
+    local listenBtn, listenStroke
+    local manualMainBtn, manualMainStroke
+    local SpamToggle, spamToggleStroke
+    local setSpamRedeem
+    local updateMainStatus
+
+    local function applyToggleVisual(btn, stroke, isOn)
+        if not btn then return end
+        btn.BackgroundColor3 = Color3.fromRGB(48, 48, 48)
+        btn.BackgroundTransparency = 0.35
+        if isOn then
+            btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+            if stroke then stroke.Transparency = 0.15 end
+        else
+            btn.TextColor3 = Color3.fromRGB(110, 110, 110)
+            if stroke then stroke.Transparency = 0.8 end
+        end
+    end
+
+    local function turnOffAutoSubmit()
+        if not _autoAccept then return end
+        _autoAccept = false
+        savedConfig.autoSubmit = false
+        saveConfig()
+        if autoSubmitBtn and autoSubmitBtn.Parent then
+            autoSubmitBtn.Text = "OFF"
+            applyToggleVisual(autoSubmitBtn, autoSubmitStroke, false)
+        end
+    end
+
+    local function turnOnAutoSubmit()
+        if _autoAccept then return end
+        _autoAccept = true
+        savedConfig.autoSubmit = true
+        saveConfig()
+        if autoSubmitBtn and autoSubmitBtn.Parent then
+            autoSubmitBtn.Text = "ON"
+            applyToggleVisual(autoSubmitBtn, autoSubmitStroke, true)
+        end
+    end
+
+    local function turnOffRedeem()
+        if not _spamRedeem then return end
+        if setSpamRedeem then
+            setSpamRedeem(false)
+        else
+            _spamRedeem = false
+            savedConfig.spamRedeem = false
+            saveConfig()
+        end
+    end
+
+    local function clearManualBuffer()
+        _manualBuffer = ""
+        if _manualResetTimer then
+            pcall(task.cancel, _manualResetTimer)
+            _manualResetTimer = nil
+        end
+    end
+
+    local getconns = getconnections or (debug and debug.getconnections)
+
+    local setStatus, appendToBox
+    local clearWeeklyCapture
+
+    local ANTILAG_BATCH = 40
+    local ANTILAG_BATCH_DELAY = 0.05
+
+    local function processDescendant(obj)
+        if not obj or not obj.Parent then return end
+        if obj:IsA("ParticleEmitter") or obj:IsA("Trail") or obj:IsA("Beam") or obj:IsA("Fire") then
+            pcall(function() obj.Enabled = false end)
+        elseif obj:IsA("Decal") or obj:IsA("Texture") then
+            pcall(function() obj.Transparency = 1 end)
+        elseif obj:IsA("BasePart") then
+            local parent = obj.Parent
+            local isChar = false
+            if parent and parent:IsA("Model") then isChar = parent:FindFirstChildOfClass("Humanoid") ~= nil end
+            if not isChar then
+                pcall(function()
+                    obj.Material = Enum.Material.Plastic
+                    obj.Reflectance = 0
+                    obj.CastShadow = false
+                end)
+            end
+        end
+    end
+
+    local function optimizeLighting()
+        pcall(function()
+            Lighting.GlobalShadows = false
+            Lighting.FogEnd = 9000000488
+            Lighting.Brightness = 1
+            Lighting.EnvironmentDiffuseScale = 0
+            Lighting.EnvironmentSpecularScale = 0
+        end)
+        for _, effect in pairs(Lighting:GetChildren()) do
+            if effect:IsA("BlurEffect") or effect:IsA("SunRaysEffect") or effect:IsA("ColorCorrectionEffect") or effect:IsA("BloomEffect") or effect:IsA("DepthOfFieldEffect") then
+                pcall(function() effect.Enabled = false end)
+            end
+        end
+    end
+
+    local _antiLagQueue = {}
+    local _antiLagProcessing = false
+
+    local function flushAntiLagQueue()
+        if _antiLagProcessing then return end
+        _antiLagProcessing = true
+        task.spawn(function()
+            while #_antiLagQueue > 0 and _antiLagEnabled do
+                local n = math.min(ANTILAG_BATCH, #_antiLagQueue)
+                for _ = 1, n do
+                    local obj = table.remove(_antiLagQueue, 1)
+                    if obj and obj.Parent then pcall(processDescendant, obj) end
+                end
+                task.wait(ANTILAG_BATCH_DELAY)
+            end
+            _antiLagProcessing = false
+        end)
+    end
+
+    local function startAntiLag()
+        if _antiLagEnabled then return end
+        _antiLagEnabled = true
+        pcall(function() settings().Rendering.QualityLevel = Enum.QualityLevel.Level01 end)
+        optimizeLighting()
+        if _antiLagDescendantConn then _antiLagDescendantConn:Disconnect() end
+        _antiLagDescendantConn = Workspace.DescendantAdded:Connect(function(obj)
+            if not _antiLagEnabled then return end
+            if #_antiLagQueue > 300 then return end
+            _antiLagQueue[#_antiLagQueue + 1] = obj
+            flushAntiLagQueue()
+        end)
+        task.spawn(function()
+            local all = Workspace:GetDescendants()
+            local count = 0
+            for _, obj in ipairs(all) do
+                if not _antiLagEnabled then return end
+                pcall(processDescendant, obj)
+                count = count + 1
+                if count % ANTILAG_BATCH == 0 then task.wait(ANTILAG_BATCH_DELAY) end
+            end
+        end)
+    end
+
+    local function stopAntiLag()
+        _antiLagEnabled = false
+        _antiLagQueue = {}
+        if _antiLagDescendantConn then _antiLagDescendantConn:Disconnect(); _antiLagDescendantConn = nil end
+    end
+
+    local function forceReset()
+        local char = player.Character
+        if not char then return end
+        local hum = char:FindFirstChildOfClass("Humanoid")
+        local root = char:FindFirstChild("HumanoidRootPart")
+        if not hum or not root or hum.Health <= 0 then return end
+        pcall(function()
+            hum:ChangeState(Enum.HumanoidStateType.GettingUp)
+            root.Velocity = Vector3.zero
+            root.RotVelocity = Vector3.zero
+            root.AssemblyLinearVelocity = Vector3.zero
+            root.AssemblyAngularVelocity = Vector3.zero
+            for _, obj in ipairs(char:GetDescendants()) do
+                if obj:IsA("Motor6D") then obj.Enabled = true end
+                if obj:IsA("Constraint") then obj.Enabled = true end
+            end
+            workspace.CurrentCamera.CameraSubject = hum
+            local PM = player.PlayerScripts:FindFirstChild("PlayerModule")
+            if PM then
+                local CM = require(PM:FindFirstChild("ControlModule"))
+                if CM then CM:Enable() end
+            end
+            hum.AutoRotate = true
+            hum.PlatformStand = false
+            hum.Sit = false
+        end)
+    end
+
+    local function startAntiRagdoll()
+        if _ragdollConnection then return end
+        _antiRagdollEnabled = true
+        _ragdollConnection = RunService.Heartbeat:Connect(function()
+            if not _antiRagdollEnabled then return end
+            local char = player.Character
+            if not char then return end
+            local hum = char:FindFirstChildOfClass("Humanoid")
+            if not hum or hum.Health <= 0 then return end
+            local state = hum:GetState()
+            local isRagdolled = (state == Enum.HumanoidStateType.Physics or state == Enum.HumanoidStateType.Ragdoll or state == Enum.HumanoidStateType.FallingDown)
+            if isRagdolled then
+                local now = tick()
+                if now - _ragdollCooldown > 0.15 then
+                    _ragdollCooldown = now
+                    forceReset()
+                end
+            end
+        end)
+    end
+
+    local function stopAntiRagdoll()
+        _antiRagdollEnabled = false
+        if _ragdollConnection then _ragdollConnection:Disconnect(); _ragdollConnection = nil end
+    end
+
+    local function anchorCharacterParts()
+        local char = player.Character
+        if not char then return end
+        for _, part in ipairs(char:GetDescendants()) do
+            if part:IsA("BasePart") then part.Anchored = true end
+        end
+    end
+
+    local function startAnchor()
+        if _anchorConn then _anchorConn:Disconnect() end
+        _anchorEnabled = true
+        _anchorConn = RunService.Heartbeat:Connect(function()
+            if not _anchorEnabled then return end
+            anchorCharacterParts()
+        end)
+    end
+
+    local function stopAnchor()
+        _anchorEnabled = false
+        if _anchorConn then _anchorConn:Disconnect(); _anchorConn = nil end
+        local char = player.Character
+        if char then
+            for _, part in ipairs(char:GetDescendants()) do
+                if part:IsA("BasePart") then part.Anchored = false end
+            end
+        end
+    end
+
+    player.CharacterAdded:Connect(function()
+        task.wait(0.3)
+        if _anchorEnabled then anchorCharacterParts() end
+    end)
+
+    local function isOurGui(instance)
+        local p = instance
+        for _ = 1, 10 do
+            if not p then break end
+            if p.Name == "WeeklyCodeSniperUI" or p.Name == "SourcesHubRedeemerGui" or p.Name == "WeeklySettingsUI" then return true end
+            p = p.Parent
+        end
+        return false
+    end
+
+    local function isVisibleChain(inst)
+        local current = inst
+        while current do
+            if current:IsA("GuiObject") and not current.Visible then return false end
+            if current:IsA("ScreenGui") then return current.Enabled end
+            current = current.Parent
+        end
+        return true
+    end
+
+    local function findAllTextBoxes(pg)
+        local boxes = {}
+        for _, gui in ipairs(pg:GetChildren()) do
+            if gui:IsA("ScreenGui") and gui.Enabled and not isOurGui(gui) then
+                for _, d in ipairs(gui:GetDescendants()) do
+                    if d:IsA("TextBox") and not isOurGui(d) then boxes[#boxes + 1] = d end
+                end
+            end
+        end
+        return boxes
+    end
+
+    local function findCodeButtons(pg)
+        local btns = {}
+        for _, gui in ipairs(pg:GetChildren()) do
+            if gui:IsA("ScreenGui") and gui.Enabled and not isOurGui(gui) then
+                for _, d in ipairs(gui:GetDescendants()) do
+                    if (d:IsA("TextButton") or d:IsA("ImageButton"))
